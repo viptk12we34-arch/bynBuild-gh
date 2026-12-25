@@ -1,0 +1,67 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.35.7'
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform
+        run: flutter create --platforms=android .
+
+      - name: Remove generated tests
+        run: rm -rf test
+
+      - name: Configure Android permissions and app label
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          data = manifest.read_text()
+          permission = '    <uses-permission android:name="android.permission.INTERNET" />\n'
+          if 'android.permission.INTERNET' not in data:
+              data = data.replace('<manifest', '<manifest', 1)
+              data = re.sub(r'(<manifest[^>]*>)', r'\1\n' + permission.rstrip(), data, count=1)
+          data = re.sub(r'android:label="[^"]*"', 'android:label="استضافة الملفات"', data, count=1)
+          data = re.sub(r'<application\b', '<application android:usesCleartextTraffic="true"', data, count=1)
+          manifest.write_text(data)
+          PY
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Analyze source
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: file-host-app-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
